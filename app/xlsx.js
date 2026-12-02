@@ -50,6 +50,10 @@
     return out;
   }
 
+  // One workbook window at the top-left of the screen. Without it (or with the owner's second-monitor
+  // position such as xWindow="-28920") desktop Excel opens the file with no visible window: a blank grey sheet.
+  function WB_VIEW(tab){ return '<workbookView xWindow="0" yWindow="0" windowWidth="20000" windowHeight="12000" tabRatio="600" firstSheet="0" activeTab="' + (tab || 0) + '"/>'; }
+
   // ---- template patch ----
   // edits: [{ref:"C11", v:number|string}]
   function setCell(xml, ref, v){
@@ -69,7 +73,7 @@
       if (e.raw.method !== 0) throw new Error(e.name + " must be stored uncompressed in the template");
       var xml = dec.decode(e.raw.bytes);
       if (e.name === sheetPath) edits.forEach(function(d){ xml = setCell(xml, d.ref, d.v); });
-      else xml = xml.replace(/activeTab="\d+"/, 'activeTab="' + tab + '"');
+      else xml = xml.replace(/<workbookView\b[^>]*?\/>/, WB_VIEW(tab));   // desktop Excel: window on screen, chosen tab active
       e.data = enc.encode(xml); delete e.raw;
     });
     // only the chosen tab is selected
@@ -77,8 +81,8 @@
       if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(e.name)) return;
       var xml = e.data ? dec.decode(e.data) : (e.raw.method === 0 ? dec.decode(e.raw.bytes) : null);
       if (xml === null) return;
-      var nx = xml.replace(/ tabSelected="(true|1)"/, "");
-      if (e.name === sheetPath) nx = nx.replace(/<sheetView /, '<sheetView tabSelected="1" ');
+      var nx = xml.replace(/ tabSelected="[^"]*"/g, "");   // also "false": adding a second tabSelected made the El-Kateb file invalid
+      if (e.name === sheetPath) nx = nx.replace(/<sheetView(?=[\s>\/])/, '<sheetView tabSelected="1"');
       if (nx !== xml || e.data) { e.data = enc.encode(nx); delete e.raw; }
     });
     return zipWrite(entries);
@@ -119,9 +123,9 @@
     if (typeof c.v === "number") return isFinite(c.v) ? '<c r="' + ref + '"' + s + '><v>' + c.v + '</v></c>' : "";
     return '<c r="' + ref + '"' + s + ' t="inlineStr"><is><t xml:space="preserve">' + esc(c.v) + '</t></is></c>';
   }
-  function sheetXml(sh){
+  function sheetXml(sh, first){
     var x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      + '<sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>';
+      + '<sheetViews><sheetView' + (first ? ' tabSelected="1"' : '') + ' workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>';
     if (sh.cols) x += "<cols>" + sh.cols.map(function(w, i){ return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join("") + "</cols>";
     x += "<sheetData>";
     sh.rows.forEach(function(r, ri){
@@ -138,13 +142,13 @@
       + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
       + sheets.map(function(s, i){ return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join("") + "</Types>";
     var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
-    var wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+    var wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews>' + WB_VIEW(0) + '</bookViews><sheets>'
       + sheets.map(function(s, i){ return '<sheet name="' + esc(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join("") + '</sheets><calcPr fullCalcOnLoad="1"/></workbook>';
     var wrels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
       + sheets.map(function(s, i){ return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join("")
       + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
     var files = [["[Content_Types].xml", ct], ["_rels/.rels", rels], ["xl/workbook.xml", wb], ["xl/_rels/workbook.xml.rels", wrels], ["xl/styles.xml", STYLES]];
-    sheets.forEach(function(s, i){ files.push(["xl/worksheets/sheet" + (i + 1) + ".xml", sheetXml(s)]); });
+    sheets.forEach(function(s, i){ files.push(["xl/worksheets/sheet" + (i + 1) + ".xml", sheetXml(s, i === 0)]); });
     return zipWrite(files.map(function(f){ return {name: f[0], data: enc.encode(f[1])}; }));
   }
 
