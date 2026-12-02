@@ -3399,7 +3399,7 @@ MODULES.push({
     c.Y45 = num(v.t1); c.AB45 = num(v.ts1); c.AH45 = num(v.t2) > 0 && num(v.ts2) > 0 ? num(v.t2) : 0; c.AK45 = num(v.ts2) || 150;
     c.D49 = num(v.bx); c.G49 = num(v.bxs); c.M49 = 0; c.Y49 = num(v.tx); c.AB49 = num(v.txs); c.AH49 = 0;
     ["D", "M", "Y", "AH"].forEach(function(x){ c[x + "46"] = 0; c[x + "47"] = 0; c[x + "50"] = 0; c[x + "51"] = 0; });
-    var o = ccCalc(ccVals(v)); c.N70 = o.case === "M" || o.case === "none" ? 0 : o.e; c.CC158 = o.c > 0 && !o.small ? o.c : 100;
+    var o = ccCalc(ccVals(v)); c.N70 = o.case === "M" || o.case === "none" ? 0 : o.e;
     return c; }},
   run: function(){
     var v = ccVals(null);
