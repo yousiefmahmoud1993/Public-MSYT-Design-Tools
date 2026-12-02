@@ -650,6 +650,96 @@ MODULES.push({
   }
 });
 
+// ====== Module: cracking moment Mcr, rectangular gross section, ACI 318M-19 (table of sections) ======
+// Added 2026-12-02 for Dr. Mahmoud: one section per line, detailed calculation for every line.
+var MCR_DEF = "1000, 150, 25, 1\n1000, 200, 25, 1\n1000, 250, 30, 1\n250, 600, 30, 1\n300, 700, 35, 1";
+function mcrS(x){ return "<sub>" + x + "</sub>"; }
+function mcrE3(sym, subst, res){ return eqs(sym) + (subst ? eqv(subst) : "") + eqr(res); }
+function mcrRows(txt){
+  return String(txt || "").split(/\n/).map(function(l){ return l.trim(); }).filter(function(l){ return l && !/^#/.test(l); }).map(function(l){
+    var p = l.split(/[,;\s\t]+/).filter(function(x){ return x !== ""; }).map(Number);
+    return {b: p[0], h: p[1], fc: p[2], lam: p.length > 3 ? p[3] : 1};
+  });
+}
+function mcrCalc(r){
+  var o = {};
+  o.fr = 0.62 * r.lam * Math.sqrt(r.fc);          // 19.2.3.1
+  o.Ig = r.b * Math.pow(r.h, 3) / 12;             // gross, reinforcement neglected
+  o.yt = r.h / 2;
+  o.Mcr = o.fr * o.Ig / o.yt / 1e6;               // 24.2.3.5, kN.m
+  return o;
+}
+function figMcr(r, o){
+  var sh = [], sc = Math.min(170 / r.b, 170 / r.h), W = Math.max(r.b * sc, 70), H = Math.max(r.h * sc, 70), x0 = 70, y0 = 30, xs = x0 + W + 70, k = 60;
+  sh.push({t: "rect", x: x0, y: y0, w: W, h: H, fill: FIG_C.conc, stroke: FIG_C.pri, sw: 2});
+  sh.push({t: "line", x1: x0 - 10, y1: y0 + H / 2, x2: x0 + W + 10, y2: y0 + H / 2, stroke: FIG_C.acc, sw: 1, dash: "6 4"});
+  sh.push({t: "text", x: x0 + W + 12, y: y0 + H / 2 - 4, s: "N.A.", size: 9, fill: FIG_C.acc, anchor: "start"});
+  sh = sh.concat(dimShapes(x0, y0 + H + 16, x0 + W, y0 + H + 16, "b = " + fmt(r.b, 0) + " mm"));
+  sh = sh.concat(dimShapes(x0 - 16, y0, x0 - 16, y0 + H, "h = " + fmt(r.h, 0), -6));
+  // linear stress diagram: compression on top, fr at the tension face
+  sh.push({t: "line", x1: xs, y1: y0, x2: xs, y2: y0 + H, stroke: FIG_C.steel, sw: 1.4});
+  sh.push({t: "line", x1: xs, y1: y0, x2: xs - k, y2: y0, stroke: FIG_C.pri, sw: 1.2});
+  sh.push({t: "line", x1: xs - k, y1: y0, x2: xs + k, y2: y0 + H, stroke: FIG_C.pri, sw: 1.2});
+  sh.push({t: "line", x1: xs, y1: y0 + H, x2: xs + k, y2: y0 + H, stroke: FIG_C.acc, sw: 1.6});
+  sh.push({t: "text", x: xs - k, y: y0 - 6, s: "compression", size: 9, fill: FIG_C.mut, anchor: "middle"});
+  sh.push({t: "text", x: xs + k + 4, y: y0 + H + 4, s: "fr = " + fmt(o.fr, 2) + " MPa", size: 10, fill: FIG_C.acc, anchor: "start", bold: true});
+  sh = sh.concat(dimShapes(xs + k + 30, y0 + H / 2, xs + k + 30, y0 + H, "yt = " + fmt(o.yt, 0), 6));
+  sh.push({t: "text", x: xs, y: y0 + H + 34, s: "Mcr = " + fmt(o.Mcr, 2) + " kN.m", size: 11, fill: FIG_C.pri, anchor: "middle", bold: true});
+  return {w: xs + k + 120, h: y0 + H + 46, shapes: sh};
+}
+MODULES.push({
+  id: "mcr318", group: "Concrete section: design & review",
+  title: "Cracking moment Mcr (table)", sub: "ACI 318M-19 24.2.3.5 + 19.2.3.1: Mcr = fr Ig / yt, rectangular gross section, many sections at once",
+  fields: [
+    {k: "tb", grp: "Sections: b (mm), h (mm), f'c (MPa), lambda", label: "One section per line: b, h, f'c, λ (λ = 1 normalweight, 0.85 sand-lightweight, 0.75 all-lightweight; may be left out = 1)", type: "txt", rows: 10, def: MCR_DEF}
+  ],
+  xlsx: function(v){
+    var rs = mcrRows(v.tb), rows = [], n0 = 6;
+    rows.push([{v: "Cracking moment Mcr - ACI 318M-19 (rectangular gross section)", s: 1}]);
+    rows.push([{v: "Yellow cells are inputs: change them or add rows (copy a row down) and Mcr recalculates. Generated " + new Date().toLocaleString("en-GB"), s: 5}]);
+    rows.push([{v: "fr = 0.62 λ √f'c (19.2.3.1);  Ig = b h³ / 12;  yt = h / 2;  Mcr = fr Ig / yt (24.2.3.5)", s: 5}]);
+    rows.push([]);
+    rows.push(["No.", "b (mm)", "h (mm)", "f'c (MPa)", "λ", "fr (MPa)", "Ig (mm⁴)", "yt (mm)", "Mcr (kN.m)"].map(function(t){ return {v: t, s: 2}; }));
+    rs.forEach(function(r, k){
+      var R = n0 + k;
+      rows.push([k + 1, {v: r.b, s: 3}, {v: r.h, s: 3}, {v: r.fc, s: 3}, {v: r.lam, s: 3},
+        {f: "=0.62*E" + R + "*SQRT(D" + R + ")", s: 6}, {f: "=B" + R + "*C" + R + "^3/12", s: 6}, {f: "=C" + R + "/2", s: 6}, {f: "=F" + R + "*G" + R + "/H" + R + "/10^6", s: 4}]);
+    });
+    return XLSX.build([{name: "Mcr", cols: [6, 12, 12, 12, 8, 12, 20, 12, 14], rows: rows}]);
+  },
+  run: function(){
+    var rs = mcrRows(g("f_tb"));
+    if (!rs.length) return "<span class='bad'>Enter at least one section: b, h, f'c, λ.</span>";
+    for (var q = 0; q < rs.length; q++) { var t = rs[q]; if (!(t.b > 0 && t.h > 0 && t.fc > 0 && t.lam > 0 && t.lam <= 1)) return "<span class='bad'>Check section " + (q + 1) + " (b, h, f'c > 0 and 0 < λ ≤ 1).</span>"; }
+    var R = rs.map(mcrCalc);
+    var out = rows(R.map(function(o, k){
+      var r = rs[k];
+      return ["Section " + (k + 1) + ":  " + fmt(r.b, 0) + " × " + fmt(r.h, 0) + " mm,  f'c = " + fmt(r.fc, 1) + " MPa" + (r.lam !== 1 ? ",  λ = " + fmt(r.lam, 2) : ""),
+        "M" + mcrS("cr") + " = <b>" + fmt(o.Mcr, 2) + " kN.m</b>  (f" + mcrS("r") + " = " + fmt(o.fr, 3) + " MPa,  I" + mcrS("g") + " = " + fmt(o.Ig / 1e6, 1) + " × 10⁶ mm⁴)"];
+    }));
+    var ws = wsHead("cracking moment (ACI 318M-19)");
+    ws += "<div class='note'>Gross concrete section, reinforcement neglected (ACI 318M-19 24.2.3.5). For a rectangular section y" + mcrS("t") + " = h/2, so M" + mcrS("cr") + " is the same for positive and negative moment.</div>";
+    rs.forEach(function(r, k){
+      var o = R[k];
+      ws += "<div class='step-head'>Section " + (k + 1) + ":  b = " + fmt(r.b, 0) + " mm,  h = " + fmt(r.h, 0) + " mm,  f'c = " + fmt(r.fc, 1) + " MPa,  λ = " + fmt(r.lam, 2) + "</div>";
+      ws += figHtml(figMcr(r, o), "Section " + (k + 1) + ": gross section and flexural stress at cracking");
+      ws += mcrE3("f" + mcrS("r") + " = 0.62 λ " + rad("f'" + mcrS("c")) + "   (19.2.3.1)",
+        "f" + mcrS("r") + " = 0.62 × " + fmt(r.lam, 2) + " × " + rad(fmt(r.fc, 1)),
+        "f" + mcrS("r") + " = " + fmt(o.fr, 3) + " MPa");
+      ws += mcrE3("I" + mcrS("g") + " = " + fr("b h³", "12"),
+        "I" + mcrS("g") + " = " + fr(fmt(r.b, 0) + " × " + fmt(r.h, 0) + "³", "12"),
+        "I" + mcrS("g") + " = " + fmt(o.Ig / 1e6, 2) + " × 10⁶ mm⁴");
+      ws += mcrE3("y" + mcrS("t") + " = " + fr("h", "2"),
+        "y" + mcrS("t") + " = " + fr(fmt(r.h, 0), "2"),
+        "y" + mcrS("t") + " = " + fmt(o.yt, 1) + " mm");
+      ws += mcrE3("M" + mcrS("cr") + " = " + fr("f" + mcrS("r") + " I" + mcrS("g"), "y" + mcrS("t")) + "   (24.2.3.5)",
+        "M" + mcrS("cr") + " = " + fr(fmt(o.fr, 3) + " × " + fmt(o.Ig / 1e6, 2) + " × 10⁶", fmt(o.yt, 1)) + " = " + fmt(o.Mcr, 2) + " × 10⁶ N.mm",
+        "M" + mcrS("cr") + " = " + fmt(o.Mcr, 2) + " kN.m" + (r.b === 1000 ? " per metre width" : ""));
+    });
+    return out + ws;
+  }
+});
+
 // ====== Module: ACI 318 10.6 crack spacing check ======
 MODULES.push({
   id: "crack318", group: "Concrete section: design & review",
